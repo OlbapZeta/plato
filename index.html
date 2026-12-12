@@ -497,14 +497,43 @@ async function sbRest(q,opt){
  if(!r.ok){const j=await r.json().catch(()=>({}));throw{message:j.message||('error '+r.status)}}
  return r.status===204?null:r.json().catch(()=>null);
 }
+const sbSeen={};
+const tKey=id=>id.startsWith('wph')?'w:'+id.slice(3):/^d\d{4}-/.test(id)?'d:'+id.slice(1):id;
+function sbApply(id,v){
+ if(id==='profile'){if(v&&v.v)S.profile=clone(v.v)}
+ else if(id==='weights'){if(v&&v.list)S.weights=clone(v.list)}
+ else if(id==='index'){if(v&&v.keys)S.keys=[...new Set([...S.keys,...v.keys])]}
+ else if(id==='favs'||id==='recipes'||id==='custom'){if(v&&v.list)S[id]=clone(v.list)}
+ else if(id==='fast'){if(v&&v.v)S.fast=Object.assign({plan:'16:8',goalH:16,cur:null,hist:[]},clone(v.v))}
+ else if(id==='prefs'){if(v&&v.v){const k=S.prefs.gkey;S.prefs=Object.assign({},clone(v.v));if(!S.prefs.gkey&&k)S.prefs.gkey=k;useGemini()}}
+ else if(/^d\d{4}-/.test(id)){const k=id.slice(1);if(v&&v.day)S.days[k]=clone(v.day);else delete S.days[k]}
+ else if(id.startsWith('wph')){const k=id.slice(3);if(v&&v.img)S.wph[k]=v.img;else delete S.wph[k]}
+}
+let pulling=false;
+async function sbPull(){
+ if(pulling||!sbSess)return;pulling=true;
+ try{
+  const rows=await sbRest('?select=id,updated_at',{method:'GET'})||[];
+  const ids=rows.filter(r=>sbSeen[r.id]!==r.updated_at&&!timers[tKey(r.id)]).map(r=>r.id);
+  if(ids.length){
+   const got=[];
+   for(let i=0;i<ids.length;i+=40){const part=ids.slice(i,i+40);got.push(...(await sbRest('?select=id,data,updated_at&id=in.('+part.map(x=>'"'+x+'"').join(',')+')',{method:'GET'})||[]))}
+   got.forEach(r=>{if(timers[tKey(r.id)])return;sbSeen[r.id]=r.updated_at;sbApply(r.id,r.data)});
+   const was=JSON.stringify(S.fast.cur);saveLocal();
+   if(!sheetKind)render();
+  }
+ }catch(e){}
+ pulling=false;
+}
 function sbDb(){
  let cache=null;
  const snap=v=>({exists:v!==undefined&&v!==null,data:()=>v,metadata:{fromCache:false}});
  return{
-  async prefetch(){const rows=await sbRest('?select=id,data',{method:'GET'});cache=new Map((rows||[]).map(r=>[r.id,r.data]))},
+  async prefetch(){const rows=await sbRest('?select=id,data,updated_at',{method:'GET'});(rows||[]).forEach(r=>sbSeen[r.id]=r.updated_at);cache=new Map((rows||[]).map(r=>[r.id,r.data]))},
+  pull:sbPull,
   doc(id){return{
    async get(){if(cache){const v=cache.get(id);return snap(v)}const rows=await sbRest('?select=data&id=eq.'+encodeURIComponent(id),{method:'GET'});return snap(rows&&rows[0]?rows[0].data:undefined)},
-   async set(v){if(cache)cache.set(id,v);await sbRest('?on_conflict=user_id,id',{method:'POST',headers:{Prefer:'resolution=merge-duplicates,return=minimal'},body:JSON.stringify({user_id:sbSess.uid,id,data:v,updated_at:new Date().toISOString()})})}
+   async set(v){if(cache)cache.set(id,v);const r=await sbRest('?on_conflict=user_id,id&select=updated_at',{method:'POST',headers:{Prefer:'resolution=merge-duplicates,return=representation'},body:JSON.stringify({user_id:sbSess.uid,id,data:v,updated_at:new Date().toISOString()})});if(r&&r[0])sbSeen[id]=r[0].updated_at}
   }},
   fresh(){cache=null}
  };
@@ -514,7 +543,7 @@ async function sbStart(){
  if(CL||!sbSess)return;
  dbTried=false;const d=sbDb();await initDb(d);d.fresh();
  if(!synced){toast('No se pudo sincronizar. Revisa tu internet.','memo');return}
- clearInterval(sbIv);sbIv=setInterval(()=>{if(document.visibilityState==='visible')refresh()},45000);
+ clearInterval(sbIv);let tick2=0;sbIv=setInterval(()=>{tick2++;if(document.visibilityState==='visible'||(ELEC&&tick2%4===0))refresh()},25000);
 }
 async function sbLogin(signup){
  const root=sheetKind==='onboard'?$('#sb'):$('#view');const email=((root.querySelector('#sbe')||{}).value||'').trim(),pw=(root.querySelector('#sbp')||{}).value||'';
@@ -579,6 +608,7 @@ async function initDb(ext){
 }
 async function refresh(){
  if(!db)return;
+ if(db.pull)return db.pull();
  const k=cur;
  try{
   const[ds,fs]=await Promise.all([timers['d:'+k]?null:db.doc(base+'d'+k).get(),timers.fast?null:db.doc(base+'fast').get()]);
