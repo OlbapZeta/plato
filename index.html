@@ -331,6 +331,7 @@ let A=null,sheetKind='',tok=0,busy=false,planBusy=false,recBusy=false,recRes=nul
 const CAP=window.Capacitor;
 const NATIVE=!!(CAP&&CAP.isNativePlatform&&CAP.isNativePlatform());
 const LN=NATIVE?((CAP.Plugins&&CAP.Plugins.LocalNotifications)||(CAP.registerPlugin&&CAP.registerPlugin('LocalNotifications'))):null;
+const ELEC=!!window.platoDesktop;
 const CLAUDE_URL='https://claude.ai/artifact/PHSVwQGFNp8fiM93nQpMBR';
 let nPerm='prompt',nExact=true;
 /* ---------- free AI (Gemini key) for the Android app ---------- */
@@ -891,7 +892,16 @@ function vProfile(){
  const backup=`<div class="card"><div class="tr">${em('clipboard',30)}<h3>Tus datos</h3></div><p class="mute" style="margin:6px 0 12px">${synced?'Guardados en tu cuenta de Claude.':!CL?'Guardados en este dispositivo. Para pasar datos desde Plato en Claude usa el respaldo: cópialo allá y pégalo aquí.':'Guardados en este dispositivo.'}</p>
  <div class="g2"><button class="btn" data-act="export">${ico('copy')}Copiar respaldo</button><button class="btn" data-act="import">Pegar respaldo</button></div>
  <button class="btn wide" data-act="wipe" style="color:var(--bad);margin-top:10px">Borrar todo</button></div>`;
- const notif=NATIVE?nativeNotif:`<div class="card"><div class="tr">${em('bell',32)}<div><h3>Notificaciones y widget</h3><p class="mute">${inApp?'Avisos del ayuno, recordatorios de comidas y agua':'Disponible en la app de escritorio'}</p></div></div>
+ const elecNotif=`<div class="card"><div class="tr">${em('bell',32)}<div><h3>Notificaciones de Windows</h3><p class="mute">Plato sigue en la bandeja del sistema (junto al reloj) al cerrar la ventana</p></div></div>
+ ${tg('fastRem',S.prefs.fastRem!==false,'Recordarme empezar el ayuno','')}
+ <div class="sw"><span class="tr">${em('alarm',24)}Hora de empezar</span><input type="time" data-pref="fastAt" value="${esc(S.prefs.fastAt||'20:00')}" aria-label="Hora para empezar el ayuno"></div>
+ ${tg('stageRem',S.prefs.stageRem!==false,'Avisos de cada etapa del ayuno','Quema de grasa, cetosis, autofagia y meta cumplida')}
+ ${tg('mealRem',S.prefs.mealRem!==false,'Recordatorios de comidas','')}
+ ${S.prefs.mealRem!==false?remTimes():''}
+ ${tg('water',S.prefs.water!==false,'Recordar tomar agua','Cada 2 horas')}
+ <button class="btn wide" style="margin-top:12px" data-act="etest">Probar notificación</button>
+ <p class="hint">Para salir del todo: clic derecho en el ícono de Plato junto al reloj › Salir. Ahí también puedes activar o quitar “Iniciar con Windows”.</p></div>`;
+ const notif=NATIVE?nativeNotif:ELEC?elecNotif:`<div class="card"><div class="tr">${em('bell',32)}<div><h3>Notificaciones y widget</h3><p class="mute">${inApp?'Avisos del ayuno, recordatorios de comidas y agua':'Disponible en la app de escritorio'}</p></div></div>
  ${inApp?`<div class="sw"><span>Notificaciones</span><button class="toggle ${notifOk&&S.prefs.notif!==false?'on':''}" data-act="notif" aria-label="Notificaciones"></button></div>
  <div class="sw"><span>Contador en la barra de menú<br><small class="mute">Tu ayuno o tus calorías siempre a la vista</small></span><button class="toggle ${trayOn?'on':''}" data-act="tray" aria-label="Barra de menú"></button></div>
  <div class="sw"><span>Mini widget<br><small class="mute">Ventana pequeña con calorías, ayuno y agua</small></span><button class="btn sm" data-act="widgeton">Abrir</button></div>`:
@@ -900,7 +910,7 @@ function vProfile(){
  <label class="f">Recordatorios de comidas</label>
  ${MEALS.map(([k,nm,e])=>`<div class="sw"><span class="tr">${em(e,24)}${nm}</span><input type="time" data-rem="${k}" value="${esc((S.prefs.rem||{})[k]||{desayuno:'08:00',almuerzo:'13:00',cena:'19:30',snack:'16:30'}[k])}" aria-label="Hora de ${nm}"></div>`).join('')}
  <div class="sw"><span class="tr">${em('water',24)}Recordar tomar agua cada 2 horas</span><button class="toggle ${S.prefs.water!==false?'on':''}" data-act="remwater" aria-label="Recordar agua"></button></div></div>`;
- const apps=NATIVE?aiCard:`<div class="card"><div class="tr">${em('phone',32)}<h3>Tener la app instalada</h3></div>
+ const apps=!CL?aiCard:`<div class="card"><div class="tr">${em('phone',32)}<h3>Tener la app instalada</h3></div>
  <div class="res"><div class="li">${em('desktop',30)}<span class="tx"><b>Computador</b><small>${deskState==='available'?'Instálala como app con su propia ventana e ícono.':deskState==='installed'?'Ya está instalada en este computador.':'Abre este enlace en la app de Claude para escritorio y usa “Instalar como app”.'}</small></span></div>
  <div class="li" style="border:0">${em('phone',30)}<span class="tx"><b>Celular Android</b><small>Instala la app Plato (archivo APK) para tener notificaciones en el teléfono. En iPhone: abre el enlace en Safari y elige “Agregar a pantalla de inicio”.</small></span></div></div></div>`;
  if(!p)return`${head('Perfil')}<div class="wrap">${acct}<button class="btn pri wide" data-act="onboard">Crear mi plan</button>${notif}${apps}${backup}</div>`;
@@ -1389,8 +1399,9 @@ function drawIcon(n){
  g.fillStyle='#9b74e8';g.beginPath();g.arc(128*u,132*u,22*u,0,Math.PI*2);g.fill();
  return c.toDataURL('image/png');
 }
-function notify(body,e){
+function notify(body,e,go){
  if(desk&&desk.notification&&notifOk&&S.prefs.notif!==false)desk.notification.show({body}).catch(()=>{});
+ if(ELEC&&window.Notification){try{const n=new Notification('Plato',{body,icon:'icon-192.png',silent:false});n.onclick=()=>{window.platoDesktop.show();if(go)location.hash=go}}catch(x){}return}
  if(document.visibilityState==='visible')toast(body,e);
 }
 async function initDesk(){
@@ -1418,14 +1429,15 @@ function reminders(){
  const rem=Object.assign({desayuno:'08:00',almuerzo:'13:00',cena:'19:30',snack:'16:30'},S.prefs.rem||{});
  for(const[m,n,e]of MEALS){const tm=rem[m];if(!tm)continue;const key=k+m;if(fired[key])continue;
   const[hh,mm]=tm.split(':').map(Number),tmin=hh*60+mm,nmin=now.getHours()*60+now.getMinutes();
-  if(nmin>=tmin&&nmin<tmin+45&&!((d&&d.meals&&d.meals[m]||[]).length)){fired[key]=1;if(!S.fast.cur)notify(`¿Ya ${({desayuno:'desayunaste',almuerzo:'almorzaste',cena:'cenaste',snack:'comiste tu snack'})[m]}? Registra tu ${n.toLowerCase()} en Plato.`,e)}}
+  if(S.prefs.mealRem!==false&&nmin>=tmin&&nmin<tmin+45&&!((d&&d.meals&&d.meals[m]||[]).length)){fired[key]=1;if(!S.fast.cur)notify(`¿Ya ${({desayuno:'desayunaste',almuerzo:'almorzaste',cena:'cenaste',snack:'comiste tu snack'})[m]}? Registra tu ${n.toLowerCase()} en Plato.`,e)}}
+ if(S.prefs.fastRem!==false&&!S.fast.cur&&!NATIVE){const[fh,fm]=(S.prefs.fastAt||'20:00').split(':').map(Number),fmin=fh*60+fm,nmin=now.getHours()*60+now.getMinutes();const key=k+'fast';if(!fired[key]&&nmin>=fmin&&nmin<fmin+60){fired[key]=1;notify(`Hora de comenzar tu ayuno ${planLabel()}. Ábreme y toca “Empezar ayuno” (o elige la hora si empezaste antes).`,'stopwatch','ayuno')}}
  if(S.prefs.water!==false&&now.getHours()>=9&&now.getHours()<=21&&now.getHours()%2===1&&now.getMinutes()<5){const key=k+'w'+now.getHours();if(!fired[key]){fired[key]=1;const t=targets(),exp=Math.round(t.water*(now.getHours()-8)/13);if(((d&&d.water)||0)<exp)notify(`Toma un vaso de agua: llevas ${(d&&d.water)||0} de ${t.water} hoy.`,'water')}}
 }
 function fastCheck(){
  const f=S.fast;if(!f.cur)return;
  const el=fastElapsed(),si=stageAt(el/36e5);
  if(fastSeen.start!==f.cur.start)fastSeen={start:f.cur.start,stage:si,goal:el>=fastGoalMs()};
- if(si>fastSeen.stage){fastSeen.stage=si;notify(`Llevas ${r0(el/36e5)} h de ayuno: entraste en ${STAGES[si][2].toLowerCase()}.`,STAGES[si][1])}
+ if(si>fastSeen.stage){fastSeen.stage=si;if(S.prefs.stageRem!==false)notify(`Llevas ${r0(el/36e5)} h de ayuno: entraste en ${STAGES[si][2].toLowerCase()}.`,STAGES[si][1])}
  if(!fastSeen.goal&&el>=fastGoalMs()){fastSeen.goal=true;notify(`¡Cumpliste tu meta de ${r0(fastGoalMs()/36e5)} h de ayuno! Ya puedes comer.`,'trophy')}
 }
 function tick(){
@@ -1543,6 +1555,7 @@ document.addEventListener('click',async ev=>{
  case'importok':{let d;try{d=JSON.parse($('#impt').value.trim())}catch(e){toast('El texto no es un respaldo válido','memo');return}if(!d||d.app!=='plato'||!d.data){toast('El texto no es un respaldo de Plato','memo');return}restoreBackup(d.data);closeSheet(true);cur=today();render();toast('Datos importados','check');break}
  case'nperm':nAsk();break;
  case'sbin':sbLogin(false);break;
+ case'etest':notify('Así te llegarán los avisos de Plato.','bell','ayuno');break;
  case'oblogin':obRead();A.login=true;setSheet(sOnboard());setTimeout(()=>{const e=$('#sb #sbe');if(e)e.focus()},50);break;
  case'sbup':sbLogin(true);break;
  case'sbout':sbLogout();break;
@@ -1600,7 +1613,7 @@ document.addEventListener('visibilitychange',()=>{if(document.visibilityState===
 
 /* ---------- start ---------- */
 function webDict(){
- const SR=window.SpeechRecognition||window.webkitSpeechRecognition;if(!SR||NATIVE)return null;
+ const SR=window.SpeechRecognition||window.webkitSpeechRecognition;if(!SR||NATIVE||ELEC)return null;
  let rec=null,cbP=()=>{},cbF=()=>{},cbS=()=>{};
  return{onPartial:f=>cbP=f,onFinal:f=>cbF=f,onState:f=>cbS=f,
   start:async()=>{rec=new SR();rec.lang='es-ES';rec.interimResults=true;rec.continuous=true;
@@ -1613,6 +1626,7 @@ useGemini();
 if(!CL){const wd=webDict();if(wd)setupDict(wd)}
 render();
 if(!CL&&sbSess)sbStart();
+if(ELEC){window.platoDesktop.on(a=>{if(a==='add')openAdd();else location.hash=a});setInterval(()=>{const f=S.fast;window.platoDesktop.tip(f.cur?`Plato · En ayuno ${dur(fastElapsed()).slice(0,5)} · ${STAGES[stageAt(fastElapsed()/36e5)][2]}`:'Plato')},30000)}
 if(!CL&&!NATIVE&&location.protocol==='https:'){const l=document.createElement('link');l.rel='manifest';l.href='manifest.json';document.head.appendChild(l);if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{})}
 if(NATIVE){nInit();document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')schedN()})}
 if(!S.profile)openOnboard(true);
